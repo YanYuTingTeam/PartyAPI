@@ -2,6 +2,7 @@ package cn.linmoyu.partyapi.channel;
 
 import cn.linmoyu.partyapi.PartyAPI;
 import cn.linmoyu.partyapi.event.PartyLoadedEvent;
+import cn.linmoyu.partyapi.event.PartyTransferEvent;
 import cn.linmoyu.partyapi.manager.PartyManager;
 import cn.linmoyu.partyapi.model.PartyInfo;
 import org.bukkit.Bukkit;
@@ -43,8 +44,6 @@ public class ChannelHandler {
             if (action == null) return;
             plugin.getLogger().info("收到channel消息 <- " + player.getName() + ": " + message);
 
-            plugin.getTaskManager().cancel(player.getUniqueId());
-
             switch (action) {
                 case "getparty":
                     handleGetParty(parsed);
@@ -63,6 +62,9 @@ public class ChannelHandler {
                     break;
                 case "getpartyresp":
                     handleGetPartyResp(parsed);
+                    break;
+                case "transfer":
+                    handleTransfer(parsed);
                     break;
                 default:
                     break;
@@ -125,11 +127,13 @@ public class ChannelHandler {
             return;
         }
 
+        plugin.getTaskManager().cancel(playerUuid);
+
         Player player = Bukkit.getPlayer(playerUuid);
         if (player == null) return;
 
         if (leaderUuidStr == null || leaderUuidStr.isEmpty()) {
-            partyManager.removeParty(player.getUniqueId());
+            partyManager.removeParty(playerUuid);
             return;
         }
 
@@ -137,34 +141,60 @@ public class ChannelHandler {
         try {
             leaderUuid = UUID.fromString(leaderUuidStr);
         } catch (IllegalArgumentException e) {
-            partyManager.removeParty(player.getUniqueId());
+            partyManager.removeParty(playerUuid);
             return;
         }
 
-        Player leader = Bukkit.getPlayer(leaderUuid);
-        if (leader == null) return;
-
-        List<UUID> memberIds = new ArrayList<>();
-        if (membersStr != null && !membersStr.isEmpty()) {
-            String[] uuidParts = membersStr.split(";");
-            for (String uuidStr : uuidParts) {
-                uuidStr = uuidStr.trim();
-                if (uuidStr.isEmpty()) continue;
-                try {
-                    UUID memberId = UUID.fromString(uuidStr);
-                    memberIds.add(memberId);
-                } catch (IllegalArgumentException ignored) {
-                }
-            }
-        }
+        List<UUID> memberIds = parseMembers(membersStr, leaderUuid);
 
         PartyInfo partyInfo = new PartyInfo(leaderUuid, memberIds);
         partyManager.cacheParty(player.getUniqueId(), partyInfo);
         Bukkit.getPluginManager().callEvent(new PartyLoadedEvent(partyInfo));
 
-        plugin.getTaskManager().cancel(player.getUniqueId());
-
         plugin.getLogger().info("已缓存队伍信息: 队长=" + leaderUuidStr + ", 成员=" + (membersStr == null ? "无" : membersStr));
+    }
+
+    private void handleTransfer(Map<String, String> data) {
+        String previousLeaderStr = data.get("oldLeader");
+        String leaderStr = data.get("leader");
+        if (previousLeaderStr == null || leaderStr == null) return;
+
+        UUID previousLeader;
+        UUID leader;
+        try {
+            previousLeader = UUID.fromString(previousLeaderStr);
+            leader = UUID.fromString(leaderStr);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+
+        if (previousLeader.equals(leader)) return;
+        List<UUID> memberIds = parseMembers(data.get("members"), leader);
+        PartyInfo partyInfo = new PartyInfo(leader, memberIds);
+        if (!partyInfo.isMember(previousLeader)) return;
+
+        partyManager.cacheParty(leader, partyInfo);
+        for (UUID memberId : partyInfo.getAllMembers()) {
+            plugin.getTaskManager().cancel(memberId);
+        }
+        Bukkit.getPluginManager().callEvent(new PartyTransferEvent(partyInfo, previousLeader));
+        plugin.getLogger().info("Party leader transfer cache updated: old=" + previousLeader + ", new=" + leader);
+    }
+
+    private List<UUID> parseMembers(String membersStr, UUID leader) {
+        Set<UUID> members = new LinkedHashSet<>();
+        if (membersStr != null && !membersStr.isEmpty()) {
+            for (String uuidStr : membersStr.split(";")) {
+                try {
+                    UUID memberId = UUID.fromString(uuidStr.trim());
+                    if (!leader.equals(memberId)) {
+                        members.add(memberId);
+                    }
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        return new ArrayList<>(members);
     }
 
     private void handleKick(Map<String, String> data) {
