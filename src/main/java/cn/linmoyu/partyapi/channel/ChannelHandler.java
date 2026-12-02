@@ -178,7 +178,7 @@ public class ChannelHandler {
             plugin.getTaskManager().cancel(memberId);
         }
         Bukkit.getPluginManager().callEvent(new PartyTransferEvent(partyInfo, previousLeader));
-        plugin.getLogger().info("Party leader transfer cache updated: old=" + previousLeader + ", new=" + leader);
+        plugin.getLogger().info("队伍转让缓存更新: 前=" + previousLeader + ", 目标=" + leader);
     }
 
     private List<UUID> parseMembers(String membersStr, UUID leader) {

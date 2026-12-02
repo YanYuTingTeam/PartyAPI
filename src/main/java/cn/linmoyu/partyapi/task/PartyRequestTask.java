@@ -14,11 +14,13 @@ public class PartyRequestTask extends BukkitRunnable {
     private final Player player;
     private final UUID uuid;
     private final long startTime;
+    private final TaskManager taskManager;
 
     public PartyRequestTask(Player player, UUID uuid) {
         this.player = player;
         this.uuid = uuid;
         this.startTime = System.currentTimeMillis();
+        this.taskManager = PartyAPI.getPlugin().getTaskManager();
     }
 
     public void start() {
@@ -28,7 +30,6 @@ public class PartyRequestTask extends BukkitRunnable {
 
     @Override
     public void run() {
-        TaskManager taskManager = PartyAPI.getPlugin().getTaskManager();
         if (System.currentTimeMillis() - startTime > QUE_TIMEOUT || !player.isOnline()
                 || !taskManager.hasTask(uuid) || PartyAPI.getPlugin().getPartyManager().hasParty(uuid)) {
             taskManager.cancel(uuid);
